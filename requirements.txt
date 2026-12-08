@@ -7,10 +7,8 @@ faker>=24.0
 # --- Phase 1: silver/gold warehouse ---
 duckdb>=0.10        # SQL engine for silver/gold transforms + lakehouse
 
+# --- Phase 2: data-quality contracts ---
+pandera>=0.24       # declarative schema contracts -> quarantine + scorecard
+
 # --- testing ---
 pytest>=8.0
-
-# --- Phase 2+ (uncomment as you reach each phase) ---
-# pandera>=0.18       # schema contracts / validation
-# great-expectations  # data-quality expectation suites
-# fastapi, uvicorn    # mock REST API source

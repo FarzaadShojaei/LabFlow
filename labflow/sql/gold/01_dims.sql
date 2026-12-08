@@ -1,8 +1,7 @@
 -- Gold: dimensions. Clean, conformed entity tables the facts and Power BI model
--- join against. Reference dimensions pass through as-is; dim_sample drops rows
--- whose timestamp is missing, unparseable or in the future, since a sample with
--- no trustworthy intake time cannot anchor a turnaround or a monthly count.
--- (Phase 2 turns these silent drops into an explicit, audited quarantine.)
+-- join against. Reference dimensions pass through as-is; dim_sample excludes any
+-- sample the contract layer quarantined (missing / future intake timestamp), via
+-- an anti-join on the quarantine table rather than a hand-written filter.
 
 CREATE OR REPLACE TABLE dim_client AS
 SELECT client_id, name, industry, country
@@ -24,6 +23,4 @@ FROM silver_technicians;
 CREATE OR REPLACE TABLE dim_sample AS
 SELECT sample_id, client_id, matrix, sample_type, received_at, status
 FROM silver_samples
-WHERE NOT dq_received_at_missing
-  AND NOT dq_received_at_unparseable
-  AND NOT dq_received_at_future;
+WHERE _row_num NOT IN (SELECT source_row FROM quarantine WHERE table_name = 'samples');

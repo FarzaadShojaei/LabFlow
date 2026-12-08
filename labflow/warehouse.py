@@ -1,14 +1,17 @@
 """Silver + gold layers: build the DuckDB warehouse from bronze Parquet.
 
-This is the Phase 1 engine. It:
+The warehouse engine. It:
   1. exposes the bronze Parquet files to DuckDB as views,
-  2. runs the silver SQL (typing + cleaning + per-row quality flags),
-  3. runs the gold SQL (dim / fact + KPI tables),
-  4. exports gold to CSV and Parquet for Power BI and the lakehouse.
+  2. runs the silver SQL (typing + repair — casing, units, timestamp formats),
+  3. runs the contract layer (labflow/quality.py): validates silver against the
+     Pandera contracts, writes the `quarantine` and `scorecard` tables,
+  4. runs the gold SQL (dim / fact + KPI tables), built only from rows that were
+     NOT quarantined (anti-join on quarantine),
+  5. exports silver, gold, quarantine and scorecard for Power BI / the lakehouse.
 
-Transforms are written as plain SQL under `labflow/sql/{silver,gold}/`, executed
-in filename order. Keeping the logic in SQL (not pandas) makes each transform
-readable, reviewable, and close to how the target role works.
+SQL transforms live under `labflow/sql/{silver,gold}/`, executed in filename
+order. Keeping transform logic in SQL (and all data-quality RULES in one place,
+the Pandera contracts) makes each layer readable and close to the target role.
 
 Run:  python -m labflow.warehouse
 """
@@ -19,6 +22,7 @@ from pathlib import Path
 import duckdb
 
 from . import config as C
+from . import quality
 
 SQL_DIR = Path(__file__).resolve().parent / "sql"
 
@@ -26,7 +30,7 @@ GOLD_TABLES = [
     "dim_client", "dim_method", "dim_instrument", "dim_technician", "dim_sample",
     "fct_test", "fct_result",
     "kpi_turnaround_by_matrix", "kpi_out_of_spec_by_analyte",
-    "kpi_sample_volume_monthly", "kpi_instrument_utilization", "kpi_dq_summary",
+    "kpi_sample_volume_monthly", "kpi_instrument_utilization",
 ]
 SILVER_TABLES = [f"silver_{t}" for t in C.TABLES]
 
@@ -84,18 +88,21 @@ def build() -> None:
         run_sql_dir(con, "silver")
         export_silver(con)
 
+        print("  validating contracts (quarantine + scorecard)...")
+        quality.run(con)
+
         print("  building gold...")
         run_sql_dir(con, "gold")
         export_gold(con)
 
         # small run summary
-        n_res = con.sql("SELECT count(*) FROM fct_result").fetchone()[0]
-        n_test = con.sql("SELECT count(*) FROM fct_test").fetchone()[0]
-        n_flag = con.sql("SELECT sum(n_flagged) FROM kpi_dq_summary").fetchone()[0]
+        n_res = con.execute("SELECT count(*) FROM fct_result").fetchall()[0][0]
+        n_test = con.execute("SELECT count(*) FROM fct_test").fetchall()[0][0]
+        n_q = con.execute("SELECT count(DISTINCT source_row) FROM quarantine").fetchall()[0][0]
         print(f"\n  warehouse -> {C.WAREHOUSE.relative_to(C.BASE_DIR)}")
         print(f"  gold CSV/Parquet -> {C.GOLD_DIR.relative_to(C.BASE_DIR)}/")
         print(f"  valid facts: {n_test} tests, {n_res} results | "
-              f"{n_flag} rows carry a data-quality flag (kept in silver, excluded from gold)")
+              f"{n_q} source rows quarantined by the contract layer")
     finally:
         con.close()
 

@@ -1,9 +1,10 @@
 -- Gold: facts.
 --
--- fct_test  — one row per valid analytical run. Keeps only tests with a method,
---             both timestamps, a sane time ordering, and a parent sample that
---             survived into dim_sample. Derives whether the instrument was
---             within its calibration window at the time of the test.
+-- fct_test  — one row per valid analytical run. Keeps only tests the contract
+--             layer did NOT quarantine (method present & real, both timestamps,
+--             sane ordering, real parent sample) whose parent also survived into
+--             dim_sample. Derives whether the instrument was within its
+--             calibration window at the time of the test.
 CREATE OR REPLACE TABLE fct_test AS
 SELECT
     t.test_id,
@@ -18,9 +19,7 @@ SELECT
 FROM silver_tests t
 JOIN dim_sample s      ON t.sample_id = s.sample_id
 LEFT JOIN dim_instrument i ON t.instrument_id = i.instrument_id
-WHERE NOT t.dq_method_code_missing
-  AND NOT t.dq_timestamp_missing
-  AND NOT t.dq_completed_before_started;
+WHERE t._row_num NOT IN (SELECT source_row FROM quarantine WHERE table_name = 'tests');
 
 -- fct_result — one row per valid measurement, tied back to its test, sample and
 --              method, with the in-spec / out-of-spec verdict. Out-of-spec here
@@ -44,8 +43,4 @@ SELECT
 FROM silver_results r
 JOIN fct_test ft   ON r.test_id = ft.test_id
 JOIN dim_method m  ON ft.method_code = m.method_code
-WHERE NOT r.dq_value_missing
-  AND NOT r.dq_value_negative
-  AND NOT r.dq_unit_unrecognised
-  AND NOT r.dq_duplicate_result_id
-  AND NOT r.dq_orphan_test_id;
+WHERE r._row_num NOT IN (SELECT source_row FROM quarantine WHERE table_name = 'results');
