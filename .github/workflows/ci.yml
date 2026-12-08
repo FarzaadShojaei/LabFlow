@@ -1,0 +1,32 @@
+name: CI
+
+# Run the full pipeline and the test suite on every push and pull request.
+# The pipeline is fully reproducible from a fixed seed, so a green check means
+# the data-quality contracts still hold end to end.
+on:
+  push:
+  pull_request:
+
+jobs:
+  pipeline-and-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Build the pipeline (generate -> bronze -> silver -> contracts -> gold)
+        run: |
+          python -m labflow.generate
+          python -m labflow.bronze
+          python -m labflow.warehouse
+
+      - name: Run tests
+        run: python -m pytest -q

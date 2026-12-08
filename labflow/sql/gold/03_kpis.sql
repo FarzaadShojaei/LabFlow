@@ -53,20 +53,6 @@ JOIN dim_instrument i ON ft.instrument_id = i.instrument_id
 GROUP BY i.instrument_id, i.name, i.type
 ORDER BY n_tests DESC;
 
--- Data-quality summary: rows flagged per defect category across silver. A
--- Phase-1 preview of the full Phase-2 data-quality scorecard.
-CREATE OR REPLACE TABLE kpi_dq_summary AS
-SELECT 'samples' AS table_name, 'received_at_missing'      AS issue, sum(dq_received_at_missing::INT)      AS n_flagged, count(*) AS n_rows FROM silver_samples
-UNION ALL SELECT 'samples', 'received_at_unparseable',  sum(dq_received_at_unparseable::INT),  count(*) FROM silver_samples
-UNION ALL SELECT 'samples', 'received_at_future',       sum(dq_received_at_future::INT),       count(*) FROM silver_samples
-UNION ALL SELECT 'samples', 'matrix_noncanonical',      sum(dq_matrix_noncanonical::INT),      count(*) FROM silver_samples
-UNION ALL SELECT 'tests',   'method_code_missing',      sum(dq_method_code_missing::INT),      count(*) FROM silver_tests
-UNION ALL SELECT 'tests',   'timestamp_missing',        sum(dq_timestamp_missing::INT),        count(*) FROM silver_tests
-UNION ALL SELECT 'tests',   'completed_before_started', sum(dq_completed_before_started::INT), count(*) FROM silver_tests
-UNION ALL SELECT 'results', 'value_missing',            sum(dq_value_missing::INT),            count(*) FROM silver_results
-UNION ALL SELECT 'results', 'value_negative',           sum(dq_value_negative::INT),           count(*) FROM silver_results
-UNION ALL SELECT 'results', 'unit_unrecognised',        sum(dq_unit_unrecognised::INT),        count(*) FROM silver_results
-UNION ALL SELECT 'results', 'unit_noncanonical',        sum(dq_unit_noncanonical::INT),        count(*) FROM silver_results
-UNION ALL SELECT 'results', 'duplicate_result_id',      sum(dq_duplicate_result_id::INT),      count(*) FROM silver_results
-UNION ALL SELECT 'results', 'orphan_test_id',           sum(dq_orphan_test_id::INT),           count(*) FROM silver_results
-ORDER BY table_name, issue;
+-- NOTE: the data-quality scorecard and quarantine are produced by the contract
+-- layer (labflow/quality.py, using the Pandera contracts) and written to the
+-- `scorecard` and `quarantine` tables, so no DQ summary is built in SQL here.

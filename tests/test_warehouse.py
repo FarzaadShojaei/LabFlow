@@ -35,57 +35,43 @@ def con():
 
 
 def test_gold_tables_exist(con):
-    existing = {r[0] for r in con.sql("SHOW TABLES").fetchall()}
+    existing = {r[0] for r in con.execute("SHOW TABLES").fetchall()}
     for t in warehouse.GOLD_TABLES:
         assert t in existing, f"missing gold table {t}"
 
 
 def test_fct_result_is_clean(con):
-    assert con.sql("SELECT count(*) FROM fct_result WHERE value IS NULL").fetchone()[0] == 0
-    assert con.sql("SELECT count(*) FROM fct_result WHERE value < 0").fetchone()[0] == 0
-    dup = con.sql("SELECT count(*) - count(DISTINCT result_id) FROM fct_result").fetchone()[0]
+    assert con.execute("SELECT count(*) FROM fct_result WHERE value IS NULL").fetchall()[0][0] == 0
+    assert con.execute("SELECT count(*) FROM fct_result WHERE value < 0").fetchall()[0][0] == 0
+    dup = con.execute("SELECT count(*) - count(DISTINCT result_id) FROM fct_result").fetchall()[0][0]
     assert dup == 0, "duplicate result_ids leaked into gold"
-    orphans = con.sql(
+    orphans = con.execute(
         "SELECT count(*) FROM fct_result r LEFT JOIN fct_test t USING(test_id) "
         "WHERE t.test_id IS NULL"
-    ).fetchone()[0]
+    ).fetchall()[0][0]
     assert orphans == 0, "orphan results leaked into gold"
 
 
 def test_fct_test_is_clean(con):
     # every gold test has a method, valid ordering, and a parent sample
-    bad = con.sql(
+    bad = con.execute(
         "SELECT count(*) FROM fct_test WHERE method_code IS NULL "
         "OR completed_at < started_at OR turnaround_hours < 0"
-    ).fetchone()[0]
+    ).fetchall()[0][0]
     assert bad == 0
-    orphan_samples = con.sql(
+    orphan_samples = con.execute(
         "SELECT count(*) FROM fct_test t LEFT JOIN dim_sample s USING(sample_id) "
         "WHERE s.sample_id IS NULL"
-    ).fetchone()[0]
+    ).fetchall()[0][0]
     assert orphan_samples == 0
 
 
 def test_no_future_samples_in_gold(con):
-    n = con.sql("SELECT count(*) FROM dim_sample WHERE received_at > current_timestamp").fetchone()[0]
+    n = con.execute("SELECT count(*) FROM dim_sample WHERE received_at > current_timestamp").fetchall()[0][0]
     assert n == 0
-
-
-def test_dq_flags_match_ground_truth(con):
-    gt = json.loads((C.RAW_DIR / "_generation_report.json").read_text())["injected_issues"]
-    dq = {r[0]: r[1] for r in con.sql("SELECT issue, n_flagged FROM kpi_dq_summary").fetchall()}
-    # exact matches: these injections map 1:1 to a flag
-    assert dq["method_code_missing"] == gt["null_test_method_code"]
-    assert dq["duplicate_result_id"] == gt["duplicate_result_id"]
-    assert dq["completed_before_started"] == gt["completed_before_started"]
-    assert dq["received_at_future"] == gt["future_received_at"]
-    assert dq["orphan_test_id"] == gt["orphan_result_test_id"]
-    assert dq["matrix_noncanonical"] == gt["inconsistent_matrix"]
-    # value_missing >= injected nulls (duplication can copy null rows)
-    assert dq["value_missing"] >= gt["null_result_value"]
 
 
 def test_units_are_canonical_in_gold(con):
     allowed = {"mg/L", "mg/kg", "CFU/100mL", "CFU/25g", "pH", "NTU", "uS/cm", "ug/L", "ug/kg", "%"}
-    units = {r[0] for r in con.sql("SELECT DISTINCT unit FROM fct_result").fetchall()}
+    units = {r[0] for r in con.execute("SELECT DISTINCT unit FROM fct_result").fetchall()}
     assert units <= allowed, f"non-canonical units in gold: {units - allowed}"

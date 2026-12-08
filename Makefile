@@ -1,4 +1,4 @@
-.PHONY: install generate bronze warehouse phase0 phase1 all test clean
+.PHONY: install generate bronze warehouse quality phase0 phase1 all test clean
 
 install:      ## install dependencies
 	pip install -r requirements.txt
@@ -9,8 +9,11 @@ generate:     ## build synthetic raw CSVs (with injected DQ issues)
 bronze:       ## land raw CSVs into bronze Parquet, unchanged
 	python -m labflow.bronze
 
-warehouse:    ## build silver + gold in DuckDB, export gold to CSV/Parquet
+warehouse:    ## build silver + contracts + gold, export to CSV/Parquet
 	python -m labflow.warehouse
+
+quality:      ## re-run the contract layer (quarantine + scorecard) on existing silver
+	python -m labflow.quality
 
 phase0: generate bronze          ## raw -> bronze
 phase1: warehouse                ## bronze -> silver -> gold
